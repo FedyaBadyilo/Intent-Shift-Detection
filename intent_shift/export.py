@@ -1,8 +1,6 @@
 """Build a local Parquet of transitions without source texts or generated explanations."""
 
 import argparse
-import hashlib
-import json
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -13,6 +11,7 @@ import pyarrow.parquet as pq
 
 from .batch import Key, successes
 from .corpus import Dialogue, multiwoz, wildchat
+from .inputs import prefixes
 from .quality import language
 from .schema import binary_target
 
@@ -43,18 +42,13 @@ SCHEMA = pa.schema(
 
 def transitions(dialogues: Iterable[Dialogue], labels: dict[Key, dict]) -> Iterator[dict]:
     for dialogue in dialogues:
-        jobs = list(dialogue.jobs())
+        jobs = list(prefixes(dialogue))
         if len(jobs) < 2:
             continue
         lang = language(dialogue)
         review = lang is not None and lang != "ru"
         group = dialogue.fingerprint()
-        digest = hashlib.sha256()
-        start = 0
-        for job in jobs:
-            for m in job.messages[start:]:
-                digest.update(json.dumps([m.role, m.content], ensure_ascii=False).encode())
-            start = len(job.messages)
+        for job, input_group in jobs:
             if job.user_turn == 1:
                 continue
             # Update the history even when this particular prediction is missing.
@@ -82,7 +76,7 @@ def transitions(dialogues: Iterable[Dialogue], labels: dict[Key, dict]) -> Itera
                 language=lang,
                 valid_prefix=job.valid_prefix,
                 dialogue_group=group,
-                input_group=digest.hexdigest(),
+                input_group=input_group,
                 language_review=review,
                 eligible_binary=job.valid_prefix and not review and target is not None,
             )

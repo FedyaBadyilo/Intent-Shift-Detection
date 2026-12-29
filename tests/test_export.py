@@ -1,9 +1,11 @@
 from dataclasses import replace
 
 import pyarrow.parquet as pq
+import pytest
 
 from intent_shift.corpus import Dialogue, Message
 from intent_shift.export import export, transitions
+from intent_shift.inputs import attach_inputs
 from intent_shift.quality import language
 
 D = Dialogue(
@@ -67,3 +69,17 @@ def test_wildchat_code():
     assert d.messages[0].content == text
     assert language(D) is None
     assert language(replace(D, dialogue_id="wildchat:a")) == "unknown"
+
+
+def test_attach_only_matching_prefixes():
+
+    d = replace(D, messages=D.messages + (Message("assistant", "future"),))
+    rows = list(transitions([D], LABELS))
+    ((job, row),) = attach_inputs([d], rows)
+    assert job.messages == D.messages and row == rows[0]
+    with pytest.raises(ValueError, match="Duplicate annotation"):
+        list(attach_inputs([d], rows * 2))
+    with pytest.raises(ValueError, match="Missing source inputs"):
+        list(attach_inputs([], rows))
+    with pytest.raises(ValueError, match="Source input mismatch"):
+        list(attach_inputs([d], [row | {"input_group": "wrong"}]))
