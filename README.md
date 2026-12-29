@@ -38,6 +38,10 @@ python -m intent_shift.export --source multiwoz \
 
 Для WildChat положите исходные Parquet-файлы в `artifacts/raw/wildchat` и замените `--source`, `--root` и `--checkpoint` соответствующими значениями. Файлы в `artifacts/` локальные и не входят в Git.
 
+## Обучение бинарного классификатора
+
+[Порядок запуска и воспроизведения](docs/binary_training_run.md) описывает подготовку окружения, очередь экспериментов, оценку и приватный выпуск модели. [Ноутбук](notebooks/binary_classification.ipynb) читает агрегированные результаты.
+
 ## Структура
 
 - `intent_shift/` — построение входов, разметка, пакетный запуск и экспорт.
