@@ -26,6 +26,7 @@ def write_report():
         "label_access",
         "threshold",
         "validation_s",
+        "validation_source_f1",
         "test_s",
         "source",
         "n",
@@ -49,13 +50,15 @@ def write_report():
         writer.writeheader()
         for name, result in test["models"].items():
             entry = frozen["entries"][name]
+            origin = entry["config"].get("train_source")
             for source, metrics in result.items():
                 if source == "s":
                     continue
                 metadata = dict(
                     run=name,
                     source=source,
-                    validation_s=entry["validation"]["s"],
+                    validation_s=None if origin else entry["validation"]["s"],
+                    validation_source_f1=entry["validation"][origin]["f1"] if origin else None,
                     test_s=result["s"],
                     best_epoch=entry.get("best_epoch"),
                     label_access=(
