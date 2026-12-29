@@ -21,7 +21,7 @@ def git_revision() -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 
 
-def log_result(run: str, config: dict, result: dict, *, final: bool) -> None:
+def log_result(run: str, config: dict, result: dict, *, final: bool, pruned: bool = False) -> None:
     directory = RESULTS / run
     directory.mkdir(parents=True, exist_ok=True)
     file = directory / "metrics.json"
@@ -29,8 +29,8 @@ def log_result(run: str, config: dict, result: dict, *, final: bool) -> None:
     row = dict(
         config=config,
         dataset_revision=DATASET_REVISION,
-        code_revision=git_revision(),
-        status="complete" if final else "running",
+        code_revision=previous.get("code_revision") or git_revision(),
+        status="pruned" if pruned else ("complete" if final else "running"),
         **result,
     )
     row["mlflow_run"] = previous.get("mlflow_run")
@@ -104,7 +104,10 @@ def log_result(run: str, config: dict, result: dict, *, final: bool) -> None:
             for name, value in metrics.items():
                 client.log_metric(mlflow_run, name, value, step=row.get("epoch", 0))
             client.log_artifact(mlflow_run, str(file))
-            if final:
+            if pruned:
+                client.set_tag(mlflow_run, "trial_status", "pruned")
+                client.set_terminated(mlflow_run, status="KILLED")
+            elif final:
                 client.set_terminated(mlflow_run)
     except Exception as exc:
         # The aggregate JSON/CSV remains usable and can be synchronized separately.

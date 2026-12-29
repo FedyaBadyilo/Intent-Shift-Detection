@@ -210,6 +210,10 @@ def run_encoder(name, config, device, micro=None, trial=None):
         existing = json.loads((directory / "metrics.json").read_text())
         if existing["status"] == "complete":
             return existing["validation"]["s"]
+        if existing["status"] == "pruned":
+            import optuna
+
+            raise optuna.TrialPruned(f"Pruned after epoch {existing['epoch']}")
 
     seed = config["seed"]
     random.seed(seed)
@@ -326,19 +330,22 @@ def run_encoder(name, config, device, micro=None, trial=None):
         tmp = state_path.with_suffix(".tmp")
         torch.save(state, tmp)
         os.replace(tmp, state_path)
+        pruned = False
+        if trial is not None:
+            trial.report(current["s"], epoch)
+            pruned = epoch < config["epochs"] and trial.should_prune()
         log_result(
             name,
             config,
             best | epoch_result | dict(history=history),
             final=epoch == config["epochs"],
+            pruned=pruned,
         )
         print(f"{name} epoch {epoch} S={current['s']:.6f} seconds={train_seconds:.0f}", flush=True)
-        if trial is not None:
-            trial.report(current["s"], epoch)
-            if trial.should_prune() and epoch < config["epochs"]:
-                import optuna
+        if pruned:
+            import optuna
 
-                raise optuna.TrialPruned(f"Pruned after epoch {epoch}")
+            raise optuna.TrialPruned(f"Pruned after epoch {epoch}")
     return best["validation"]["s"]
 
 
