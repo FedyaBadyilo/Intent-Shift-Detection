@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from dotenv import dotenv_values
-from huggingface_hub import HfApi, snapshot_download
+from huggingface_hub import HfApi, get_hf_file_metadata, hf_hub_url, snapshot_download
 from huggingface_hub.errors import RepositoryNotFoundError, RevisionNotFoundError
 
 from . import model_input
@@ -319,11 +319,12 @@ def publish(files, local):
     if allowed_remote != set(files) or not tagged.private:
         raise RuntimeError("Tag does not have the expected private file set")
     try:
-        HfApi(token=False).model_info(REPO, revision=TAG)
+        weight_url = hf_hub_url(REPO, "model.safetensors", revision=TAG)
+        get_hf_file_metadata(weight_url, token=False)
     except RepositoryNotFoundError:
         pass
     else:
-        raise RuntimeError("An unauthenticated request could see the release")
+        raise RuntimeError("An unauthenticated request could access the weight file")
     remote = verify_download(api, TAG, files, hashes)
     if (
         remote["label"] != local["label"]
@@ -337,6 +338,7 @@ def publish(files, local):
             tag=TAG,
             revision=tagged.sha,
             private=tagged.private,
+            anonymous_weights_blocked=True,
             files=hashes,
             smoke=remote,
             fine_tune_smoke_passed=True,
