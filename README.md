@@ -44,3 +44,14 @@ python -m intent_shift.export --source multiwoz \
 - `problem_description.md` — семантические правила и бинарная цель.
 - `docs/checkpoint_audit.md` — аудит исходного checkpoint.
 - `notebooks/` — исследовательский EDA.
+
+## Сборка датасета
+
+После экспорта обоих корпусов создайте отдельный каталог для новой версии. Команда работает локально.
+
+```bash
+python -m intent_shift.release --wildchat artifacts/wildchat.parquet \
+  --multiwoz artifacts/multiwoz.parquet --output artifacts/v0.1.0/data
+```
+
+В [карточке v0.1.0](docs/dataset_card.md) описаны части, фильтры, версии исходных корпусов и пример восстановления входов через [attach_inputs](intent_shift/inputs.py). Для чтения с Hugging Face дополнительно установите `datasets`. Для бинарной задачи используйте `eligible_binary` и `target`.
