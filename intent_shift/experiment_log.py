@@ -2,6 +2,7 @@
 
 import csv
 import fcntl
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -64,8 +65,8 @@ def log_result(run: str, config: dict, result: dict, *, final: bool, pruned: boo
                         seed=record["config"].get("seed"),
                         epoch=record.get("epoch"),
                         s=validation["s"],
-                        wildchat=validation["wildchat"]["f1"],
-                        multiwoz=validation["multiwoz"]["f1"],
+                        wildchat=validation.get("wildchat", {}).get("f1"),
+                        multiwoz=validation.get("multiwoz", {}).get("f1"),
                         all=validation["all"]["f1"],
                         threshold=record["threshold"],
                     )
@@ -96,7 +97,11 @@ def log_result(run: str, config: dict, result: dict, *, final: bool, pruned: boo
             for name in ("dataset_revision", "code_revision"):
                 client.set_tag(mlflow_run, name, row[name])
             current = row.get("current", row["validation"])
-            metrics = {source: current[source]["f1"] for source in ("wildchat", "multiwoz", "all")}
+            metrics = {
+                source: current[source]["f1"]
+                for source in ("wildchat", "multiwoz", "all")
+                if source in current
+            }
             metrics.update(s=current["s"], threshold=row["threshold"])
             metrics.update(
                 {key: row[key] for key in ("train_loss", "train_seconds", "peak_mib") if key in row}
@@ -112,3 +117,39 @@ def log_result(run: str, config: dict, result: dict, *, final: bool, pruned: boo
     except Exception as exc:
         # The aggregate JSON/CSV remains usable and can be synchronized separately.
         print(f"MLflow logging failed for {run}: {type(exc).__name__}: {exc}", flush=True)
+
+
+def log_held_out(path: Path, test: dict, winner: str) -> None:
+    """Link aggregate test scores and abstention diagnostics to their training runs."""
+    from mlflow import MlflowClient
+
+    version = hashlib.sha256(path.read_bytes()).hexdigest()
+    client = MlflowClient(tracking_uri=f"sqlite:///{(ARTIFACTS / 'mlflow.db').resolve()}")
+    for name, result in test["models"].items():
+        file = RESULTS / name / "metrics.json"
+        run = json.loads(file.read_text()).get("mlflow_run")
+        if not run or client.get_run(run).data.tags.get("test_artifact_sha") == version:
+            continue
+        client.log_metric(run, "test_s", result["s"])
+        for source in ("all", "wildchat", "multiwoz"):
+            for name_in_table in ("f1", "precision", "recall", "ap"):
+                client.log_metric(
+                    run, f"test_{source}_{name_in_table}", result[source][name_in_table]
+                )
+        if name == winner:
+            client.log_artifact(run, str(path), artifact_path="heldout")
+            for source, values in test["selective"]["by_source"].items():
+                for row in values["fixed"]:
+                    target = int(round(100 * row["target"]))
+                    client.log_metric(
+                        run, f"selective_{source}_coverage", row["coverage"], step=target
+                    )
+                    if row["error_rate"] is not None:
+                        client.log_metric(
+                            run, f"selective_{source}_risk", row["error_rate"], step=target
+                        )
+            for row in test["transfer"]:
+                client.log_metric(
+                    run, f"transfer_{row['train_source']}_to_{row['test_source']}_f1", row["f1"]
+                )
+        client.set_tag(run, "test_artifact_sha", version)

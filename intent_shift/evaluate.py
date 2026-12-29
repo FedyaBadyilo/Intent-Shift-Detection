@@ -15,11 +15,13 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from . import baselines
 from .encoder import load_configs, score
-from .experiment_log import RESULTS, atomic_json
+from .experiment_log import RESULTS, atomic_json, log_held_out
 from .external_baselines import EXTERNAL, external_score, split_rows
 from .metrics import SOURCES, describe, fit_temperature, probabilities
 from .model_input import encode_messages
+from .research_extensions import ABLATIONS, TRANSFER, extension_configs
 from .search import record
+from .selective import evaluate_selective, freeze_selective
 from .token_cache import TokenData, build_cache
 from .training_data import DATASET_REVISION, input_batches, prepare_inputs
 
@@ -111,7 +113,7 @@ def measure_latency(name, entry, device, temperature, threshold):
     )
 
 
-def choose_seed(names):
+def choose_checkpoint(names):
     score_top = max(record(name)["validation"]["s"] for name in names)
     top = [name for name in names if record(name)["validation"]["s"] == score_top]
     if len(top) == 1:
@@ -126,28 +128,22 @@ def choose_seed(names):
 
 
 def pre_register(device):
-    finalists = json.loads((RESULTS / "finalists.json").read_text())["results"]
-    config_top = max(row["mean"] for row in finalists)
-    qualified = [choose_seed(row["runs"]) for row in finalists if row["mean"] == config_top]
-    winner = (
-        min(
-            qualified,
-            key=lambda n: (
-                measure_latency(n, record(n), "cpu", 1.0, record(n)["threshold"])["p95"],
-                checkpoint_file(n, record(n)).stat().st_size,
-            ),
-        )
-        if len(qualified) > 1
-        else qualified[0]
-    )
-    models = list(load_configs("configs/binary_first.json"))
-    models += [
-        path.parent.name
-        for path in sorted(RESULTS.glob("*/metrics.json"))
-        if path.parent.name.endswith(("-equal", "-weighted", "-class-weights"))
-    ]
-    models += [name for row in finalists for name in row["runs"]]
-    models = list(dict.fromkeys(models))
+    models = [*load_configs("configs/binary_first.json"), *extension_configs()]
+    for path in sorted(RESULTS.glob("*/metrics.json")):
+        name = path.parent.name
+        if name.startswith("optuna-") or name.endswith(("-equal", "-weighted", "-class-weights")):
+            if record(name)["status"] == "complete":
+                models.append(name)
+    candidates = [name for name in models if name not in TRANSFER.values()]
+    winner = choose_checkpoint(candidates)
+    repeated = {}
+    for name in candidates:
+        repeated.setdefault(name.split("-seed", 1)[0], []).append(name)
+    finalists = []
+    for config, runs in repeated.items():
+        if len(runs) > 1:
+            scores = [record(name)["validation"]["s"] for name in runs]
+            finalists.append(dict(config=config, runs=runs, mean=mean(scores), sd=stdev(scores)))
     entries = {}
     for name in [*CONTROL_NAMES, *SUPERVISED_BASELINES, *EXTERNAL, *models]:
         entry = record(name)
@@ -173,6 +169,10 @@ def pre_register(device):
         standard_reference=pick_by_validation(("tiny-standard", "base-standard")),
         classical_reference=pick_by_validation(SUPERVISED_BASELINES),
         finalists=finalists,
+        config_comparison_seed=42,
+        mixed_domain_reference="base-protected",
+        ablations=list(ABLATIONS),
+        transfer_runs=TRANSFER,
     )
     if selection_path.exists() and json.loads(selection_path.read_text()) != selection:
         raise ValueError("Validation selection has changed since this run was frozen")
@@ -183,6 +183,7 @@ def pre_register(device):
     t = fit_temperature(data.target, logits)
     threshold = entry["threshold"]
     p_threshold = float(probabilities(threshold, t))
+    selective = freeze_selective(probabilities(logits, t), p_threshold)
     val_z, val_data = encoder_scores(winner, entry, "validation", device)
     if not np.array_equal(val_z >= threshold, probabilities(val_z, t) >= p_threshold):
         raise RuntimeError("Calibrated probability threshold changed validation decisions")
@@ -194,8 +195,9 @@ def pre_register(device):
         after=describe(data.target, logits, data.source, threshold, probabilities(logits, t)),
         n_validation=len(val_data),
     )
-    atomic_json(FROZEN, selection | {"calibration": calibration})
-    return selection | {"calibration": calibration}
+    frozen = selection | {"calibration": calibration, "selective": selective}
+    atomic_json(FROZEN, frozen)
+    return frozen
 
 
 def paired_ci(y, sources, groups, a, b, draws=2000):
@@ -293,13 +295,17 @@ def evaluate(device):
         elif name in EXTERNAL:
             z, p = external_score(name, "test", device)
         else:
-            z, threshold, p = baselines.score_saved(
+            z, saved_threshold, p = baselines.score_saved(
                 name, lexical_data, RESULTS / name / "metrics.json"
             )
+            if saved_threshold != threshold:
+                raise ValueError(f"{name}: stored threshold differs from the frozen threshold")
         predictions[name] = z[eligible] >= threshold
         val_p = p[eligible] if p is not None else None
         results[name] = describe(y[eligible], z[eligible], sources[eligible], threshold, val_p)
         if name == winner:
+            if not np.array_equal(p >= calib["probability_threshold"], z >= threshold):
+                raise ValueError("The calibrated threshold changed test decisions")
             uncalibrated = describe(
                 y[eligible], z[eligible], sources[eligible], threshold, probabilities(z[eligible])
             )
@@ -309,6 +315,9 @@ def evaluate(device):
                 median_probability=float(np.median(p[ambiguous])),
                 p10=float(np.quantile(p[ambiguous], 0.1)),
                 p90=float(np.quantile(p[ambiguous], 0.9)),
+            )
+            selective = evaluate_selective(
+                y, z >= threshold, p, sources, calib["probability_threshold"], frozen["selective"]
             )
     del lexical_data
 
@@ -368,6 +377,20 @@ def evaluate(device):
     for finalist in frozen["finalists"]:
         values = [results[name]["s"] for name in finalist["runs"]]
         finalist_test.append(finalist | {"test_mean": mean(values), "test_sd": stdev(values)})
+    transfer = [
+        dict(
+            train_source=train_source,
+            test_source=test_source,
+            run=run,
+            threshold=entries[run]["threshold"],
+            **results[run][test_source],
+        )
+        for train_source, run in {
+            **frozen["transfer_runs"],
+            "joint": frozen["mixed_domain_reference"],
+        }.items()
+        for test_source in SOURCES
+    ]
     test = dict(
         models=results,
         comparisons=comparisons,
@@ -378,6 +401,9 @@ def evaluate(device):
         uncalibrated=uncalibrated,
         latency=latency,
         weight_mib=checkpoint_file(winner, entries[winner]).stat().st_size / 2**20,
+        transfer=transfer,
+        ablations=list(frozen["ablations"]),
+        selective=selective,
     )
     atomic_json(TEST_RESULT, test)
     return test
@@ -397,4 +423,5 @@ if __name__ == "__main__":
         )
     print(f"Frozen release: {json.loads(FROZEN.read_text())['winner']}", flush=True)
     if not args.freeze_only:
+        log_held_out(TEST_RESULT, result, json.loads(FROZEN.read_text())["winner"])
         print(f"Evaluated {len(result['models'])} frozen comparisons", flush=True)

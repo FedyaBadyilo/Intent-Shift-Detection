@@ -164,6 +164,12 @@ selected on validation. Temperature {cal["temperature"]:.8g} was fitted on calib
 calibrated probability threshold is {cal["probability_threshold"]:.12g}. The exact values are in
 `config.json`.
 
+The optional abstention cutoffs in `intent_shift_selective` were fixed on calibration.
+For a probability `p` and decision threshold `t`, confidence is `(p - t) / (1 - t)`
+on the SHIFT side and `(t - p) / t` on the NO_SHIFT side. A routing system can pass
+requests below its chosen confidence cutoff to a stronger model or ask for clarification.
+Estimate coverage and error rates on a held-out sample of the deployment stream.
+
 The dataset uses automatic LLM annotation. The scores measure agreement with those labels. They
 may change with the dialogue domain, the annotation guidelines, or the positive-class frequency.
 Ambiguous turns were considered separately. Multi-goal requests and incremental parts of the
@@ -214,6 +220,7 @@ def package_model():
     config["intent_shift_calibration"] = {
         key: cal[key] for key in ("temperature", "logit_threshold", "probability_threshold")
     }
+    config["intent_shift_selective"] = frozen["selective"]
     atomic_json(RELEASE_DIR / "config.json", config)
     license_id = LICENSES[entry["config"]["model"]]
     license_text = (

@@ -62,3 +62,44 @@ def test_temperature_preserves_decisions_when_threshold_is_mapped():
     assert np.array_equal(
         logits >= 1, probabilities(logits, temperature) >= probabilities(1, temperature)
     )
+
+
+def test_user_only_ablations_exclude_assistant_tokens():
+    roles = ["user", "assistant", "user", "assistant", "user"]
+    messages = [{"role": role} for role in roles]
+    tokens = [[10], [20], [30], [40], [50]]
+    previous, _, _ = pack_messages(fake_tokenizer(), messages, tokens, 64, "previous_user")
+    all_users, _, _ = pack_messages(fake_tokenizer(), messages, tokens, 64, "users_only")
+    assert previous == [1000, 30, 1001, 50, 1001]
+    assert all_users == [1000, 10, 30, 1001, 50, 1001]
+
+
+@pytest.mark.skipif(importlib.util.find_spec("sklearn") is None, reason="Training extra required")
+def test_single_domain_threshold_uses_only_origin_labels():
+    from intent_shift.metrics import at_best_threshold, describe
+
+    y = [1, 0, 1, 0]
+    scores = [0.8, 0.6, 0.3, 0.9]
+    sources = ["wildchat", "wildchat", "multiwoz", "multiwoz"]
+    threshold, objective = at_best_threshold(y, scores, sources, selection_sources=("wildchat",))
+    assert threshold == 0.8 and objective == 1
+    origin = describe(y[:2], scores[:2], sources[:2], threshold, scores[:2])
+    assert origin["s"] == origin["wildchat"]["f1"] == 1
+    assert "multiwoz" not in origin
+
+
+@pytest.mark.skipif(importlib.util.find_spec("sklearn") is None, reason="Training extra required")
+def test_selective_confidence_is_relative_to_deployed_threshold():
+    import numpy as np
+
+    from intent_shift.selective import confidence, evaluate_selective, freeze_selective
+
+    threshold = 0.8
+    p = np.array([0.0, 0.4, 0.8, 0.9, 1.0, 0.82])
+    np.testing.assert_allclose(confidence(p, threshold), [1, 0.5, 0, 0.5, 1, 0.1])
+    protocol = freeze_selective(p, threshold)
+    y = np.array([0, 1, 0, 1, 1, -1])
+    sources = np.array(["wildchat", "wildchat", "multiwoz", "multiwoz", "multiwoz", "wildchat"])
+    result = evaluate_selective(y, p >= threshold, p, sources, threshold, protocol)
+    assert result["by_source"]["all"]["ranked"][0]["error_rate"] == pytest.approx(0.4)
+    assert result["distributions"]["ambiguous"]["n"] == 1
