@@ -1,4 +1,5 @@
 ---
+license: odc-by
 language:
 - ru
 task_categories:
@@ -22,57 +23,87 @@ configs:
     path: data/test.parquet
 ---
 
-# Russian Intent Shift · v0.1.0
+# Russian Intent Shift
 
-В каждой строке размечена одна пользовательская реплика начиная со второй. Задача — заметить появление новой самостоятельной цели с учётом всей истории до текущей реплики включительно. В файлах хранятся метки и ключи для соединения с исходными корпусами. Тексты диалогов, объяснения разметчика и данные учётных записей в поставку не входят.
+Authors: Бадыло Федор, Голубев Дмитрий, Марфутенко Петр.
 
-## Состав
+[Project code](https://github.com/FedyaBadyilo/Intent-Shift-Detection) · [Classifier](https://huggingface.co/intent-shift-research/ru-intent-shift-binary)
 
-| Часть | WildChat RU | RussianMultiWOZ | Всего | Для бинарной задачи | Из них положительных |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| train | 111 711 | 47 855 | 159 566 | 146 642 | 48 546 |
-| validation | 6 828 | 3 149 | 9 977 | 9 181 | 3 152 |
-| calibration | 7 100 | 3 206 | 10 306 | 9 490 | 3 248 |
-| test | 14 033 | 6 369 | 20 402 | 18 805 | 6 254 |
-| **Всего** | **139 672** | **60 579** | **200 251** | **184 118** | **61 200** |
+Version 0.1.0 is a collection of automatically annotated Russian dialogue transitions for detecting changes in a user's goal. Each row describes a user turn after the first turn in a dialogue. The decision uses the preceding conversation and the current user turn.
 
-53 554 диалога. Для обучения, подбора порога, калибровки и оценки бинарного классификатора выбирайте строки с `eligible_binary=True`. Для подбора модели и порога используйте validation, для калибровки вероятностей — calibration. Сохраните test для итоговой оценки.
+The release contains annotations and source identifiers. It does not contain dialogue text or annotation explanations. The labels are **LLM-generated**, and there is no independently human-annotated gold standard.
 
-## Метки
+## Sources
 
-- `transition_type` — категория перехода. `shift` — исходная семантическая метка, `target` — бинарная цель проверки маршрута.
-- У `NEW_RELATED`, `NEW_UNRELATED`, `ADD_GOAL` и `RETURN` обе метки равны 1. У `CONTINUE`, `CLARIFY`, `REFINE`, `CORRECT` и `RETRY` обе равны 0.
-- Для `SOCIAL` и `CANCEL` значение `shift` пустое, а `target` равно 0. Для `START` и `AMBIGUOUS` обе метки пустые. В тесте 29 примеров `AMBIGUOUS`, их можно анализировать отдельно без расчёта точности.
-- `domain` и `context_relevant` — дополнительные оценки LLM. `model` и `prompt_version` заполнены только при наличии сведений в исходных данных. `annotation_status` равен `ok`, `valid_prefix` равен true.
-- `language` — оценка языка по пользовательским сообщениям всего диалога WildChat после удаления фрагментов кода. У 13 728 строк `language_review=True` из-за другого или неопределённого языка. Эти строки исключены из бинарной задачи. Для RussianMultiWOZ языкового фильтра нет.
+The annotations refer to [WildChat RU](https://huggingface.co/datasets/ZeroAgency/ru-wildchat-v1/tree/3e57f16cd6a3660f4e4083d70e9e66abd634e704/data) and [RussianMultiWOZ](https://github.com/vonCount/Russian-MultiWOZ/tree/1bd77673533e568ba0746ee304f758296f8dc77f). Obtain the dialogue texts separately under the applicable source terms.
 
-## Как получить вход модели
+## Attribution and license
 
-Скачайте [RussianMultiWOZ](https://github.com/vonCount/Russian-MultiWOZ/tree/1bd77673533e568ba0746ee304f758296f8dc77f) и [WildChat RU](https://huggingface.co/datasets/ZeroAgency/ru-wildchat-v1/tree/3e57f16cd6a3660f4e4083d70e9e66abd634e704/data) в указанных ревизиях с учётом условий каждого источника. Следующий пример использует пакет проекта `intent_shift`, библиотеку `datasets` и доступ к приватному репозиторию. Укажите его идентификатор в переменной окружения `DATASET_ID` и задайте `HF_TOKEN`.
+This annotation database is made available under [ODC Attribution 1.0](https://opendatacommons.org/licenses/by/1-0/). It contains source identifiers from [WildChat](https://huggingface.co/datasets/allenai/WildChat-1M), released by its authors under ODC-BY, via the pinned WildChat RU subset. All 43,226 distinct WildChat conversation hashes referenced here were matched against the original WildChat-1M at revision `f12f35c1a0`. Cite the [WildChat paper](https://arxiv.org/abs/2405.01470) and [RussianMultiWOZ](https://github.com/vonCount/Russian-MultiWOZ/tree/1bd77673533e568ba0746ee304f758296f8dc77f) when using the corresponding sources. The pinned RussianMultiWOZ repository includes its [MIT notice](https://github.com/vonCount/Russian-MultiWOZ/blob/1bd77673533e568ba0746ee304f758296f8dc77f/LICENSE).
+
+The license on this database covers the published annotation tables. Source dialogue texts are obtained separately and remain subject to their own terms.
+
+## Splits
+
+| Split | WildChat RU | RussianMultiWOZ | Total | Binary eligible | Positive targets |
+|---|---:|---:|---:|---:|---:|
+| train | 111,711 | 47,855 | 159,566 | 146,642 | 48,546 |
+| validation | 6,828 | 3,149 | 9,977 | 9,181 | 3,152 |
+| calibration | 7,100 | 3,206 | 10,306 | 9,490 | 3,248 |
+| test | 14,033 | 6,369 | 20,402 | 18,805 | 6,254 |
+| **Total** | **139,672** | **60,579** | **200,251** | **184,118** | **61,200** |
+
+The release covers 53,554 dialogues. RussianMultiWOZ retains its original train and test splits after cleaning. Its original dev split is divided between validation and calibration. WildChat uses target proportions of 80%, 5%, 5% and 10%, respectively, with seed 42. Dialogues and identical inputs do not cross splits. Near-duplicates may remain.
+
+Use validation to select models and thresholds, calibration to fit probability calibration, and test for final evaluation.
+
+## Labels and fields
+
+For binary route-check prediction, select rows with `eligible_binary=True` and use `target` as the label.
+
+| Transition types | `shift` | `target` |
+|---|---:|---:|
+| NEW_RELATED, NEW_UNRELATED, ADD_GOAL, RETURN | 1 | 1 |
+| CONTINUE, CLARIFY, REFINE, CORRECT, RETRY | 0 | 0 |
+| SOCIAL, CANCEL | null | 0 |
+| START, AMBIGUOUS | null | null |
+
+`transition_type` is the transition category. `shift` is the semantic label and `target` is the binary route-check label. `domain` and `context_relevant` are additional LLM annotations. `model` and `prompt_version` are populated only when the source records contain that information.
+
+The pair `(dialogue_id, message_index)` identifies a row. `source` identifies the corpus and `source_split` records the original RussianMultiWOZ split. `message_index` is zero-based among non-empty normalized user and assistant messages. `user_turn` is one-based.
+
+For WildChat, `language` estimates the language of all user messages in the dialogue after code removal. Rows flagged `language_review=True` are excluded from the binary task. RussianMultiWOZ has no language filter.
+
+## Loading and reconstructing inputs
 
 ```python
-import os
 from itertools import chain
 from pathlib import Path
+
 from datasets import load_dataset
 from intent_shift.corpus import multiwoz, wildchat
 from intent_shift.inputs import attach_inputs
 
-data = load_dataset(os.environ["DATASET_ID"], revision="v0.1.0", token=True)
-sources = chain(multiwoz(Path("artifacts/raw/multiwoz")), wildchat(Path("artifacts/raw/wildchat")))
-labels = (row for row in data["train"] if row["eligible_binary"])
+dataset = load_dataset(
+    "intent-shift-research/ru-intent-shift",
+    revision="v0.1.0",
+    token=False,
+)
+sources = chain(
+    multiwoz(Path("artifacts/raw/multiwoz")),
+    wildchat(Path("artifacts/raw/wildchat")),
+)
+labels = (row for row in dataset["train"] if row["eligible_binary"])
 for job, row in attach_inputs(sources, labels):
     messages, target = job.messages, row["target"]
 ```
 
-Используйте только `messages` как признаки модели. Остальные поля могут содержать ответы разметчика или информацию о будущих ходах.
+This example requires the source files at the revisions linked above, the project package `intent_shift`, and `datasets`. The loader reconstructs the conversation through the current user turn and checks its SHA-256 against `input_group`. It includes earlier turns without annotations. WildChat IDs with repeated hashes use a suffix containing the zero-based global source row index.
 
-`source` задаёт корпус, `source_split` — исходную часть RussianMultiWOZ. Ключ — пара `(dialogue_id, message_index)`. Идентификатор содержит префикс `multiwoz:` или `wildchat:` и исходный ID или conversation_hash. Повторный hash получает суффикс `#` с глобальным номером строки с нуля при обходе файлов в порядке имён. В WildChat пропускаются роли system и tool. В RussianMultiWOZ USER и SYSTEM соответствуют user и assistant. Удаляются крайние пробелы. `message_index` отсчитывает непустые сообщения обеих ролей с нуля, `user_turn` — реплики пользователя с единицы. Восстанавливайте историю по первоисточнику, включая ходы с пропущенными метками. `attach_inputs` сверяет SHA-256 истории по полю `input_group`.
+Use only the reconstructed `messages` as model input. Annotation fields and dialogue-level metadata may reveal labels or information from later turns.
 
-## Отбор и ограничения
+## Selection and limitations
 
-Исключены 923 перехода WildChat без успешной разметки и 2 310 размеченных переходов с нарушениями структуры истории. Всего после этих проверок было 200 862 строки. При устранении повторов удалены ещё 611 строк. Нормализованные диалоги (`dialogue_group`), идентификаторы диалогов и точные входы не пересекаются между частями. Входы с противоречивыми типами исключены. При пересечении входов между частями из части с меньшим приоритетом исключается весь затронутый диалог. Приоритет у test, затем validation, calibration и train. Семантически близкие перефразировки могут остаться.
+Unsuccessful annotations and transitions with invalid dialogue history were excluded. The release also removes duplicate inputs and inputs with conflicting transition types. Some conversational data may remain multilingual or contain sensitive content, so apply source-specific safeguards when reconstructing text.
 
-RussianMultiWOZ сохраняет исходные train и test после очистки. Исходный dev поделён примерно поровну между validation и calibration. Для WildChat целевые доли составляют 80/5/5/10 процентов соответственно для train, validation, calibration и test. Разбиение детерминировано по хешу нормализованного диалога с seed 42.
-
-Метки получены автоматически. Для новых ответов RussianMultiWOZ использована deepseek/deepseek-v4.1-flash-1017 с инструкцией 0.3. Модель и версия инструкции старых записей неизвестны. Независимой ручной разметки нет. Метрики показывают согласие с автоматическими метками. Различия между корпусами и версиями инструкции могут влиять на результаты.
+New RussianMultiWOZ annotations used `deepseek/deepseek-v4.1-flash-1017` with prompt version 0.3. The model and prompt version for earlier records are unknown. Automatic labels can contain systematic errors, and scores against them measure agreement with those labels. Differences between sources and annotation prompts may affect results.

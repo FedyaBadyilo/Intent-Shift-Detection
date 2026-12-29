@@ -29,6 +29,7 @@ class Annotator:
     base_url: str
     retry_invalid: bool = False
     reasoning_effort: str | None = None
+    max_input_chars: int = 60_000
 
     def __post_init__(self) -> None:
         url = httpx.URL(self.base_url)
@@ -92,7 +93,7 @@ class Annotator:
         )
         if self.retry_invalid:
             meta["format_retry"] = True
-        if len(job.text()) > 60_000:
+        if len(job.text()) > self.max_input_chars:
             return dict(meta, status="too_long", attempts=0)
         started = time.monotonic()
         total_cost = 0.0

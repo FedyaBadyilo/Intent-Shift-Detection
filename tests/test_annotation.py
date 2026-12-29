@@ -279,3 +279,11 @@ def test_retry_mode_keeps_matching_completed_turns(tmp_path):
         b = Annotator(client, MODEL, BASE_URL, retry_invalid=True)
         assert annotate_corpus([DIALOGUE], "multiwoz", b, p) == {"ok": 1}
         assert successes([p], "multiwoz")[SECOND.key]["format_retry"]
+
+
+def test_long_input_limit_is_configurable():
+    job = replace(FIRST, messages=(Message("user", "а" * 61_000),))
+    with httpx.Client(transport=httpx.MockTransport(lambda request: reply())) as client:
+        reviewer = Annotator(client, MODEL, BASE_URL)
+        assert reviewer.annotate(job)["status"] == "too_long"
+        assert replace(reviewer, max_input_chars=180_000).annotate(job)["status"] == "ok"

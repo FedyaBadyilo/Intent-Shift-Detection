@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "intent-shift"
 version = "0.1.0"
+license = {file = "LICENSE"}
 requires-python = ">=3.11"
 dependencies = [
   "httpx[http2]>=0.27,<1",
@@ -16,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.9"]
+research = ["ipykernel>=6", "nbclient>=0.10", "nbformat>=5", "pandas>=2", "scikit-learn>=1.4", "matplotlib>=3.8", "jinja2>=3.1"]
 
 [tool.setuptools]
 packages = ["intent_shift"]
