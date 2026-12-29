@@ -44,7 +44,7 @@ def write_report():
     ]
     REPORT.mkdir(parents=True, exist_ok=True)
     with (REPORT / "binary_metrics.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for name, result in test["models"].items():
             entry = frozen["entries"][name]
