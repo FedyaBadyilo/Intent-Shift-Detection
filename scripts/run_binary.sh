@@ -25,7 +25,7 @@ flock artifacts/results/.cpu-baselines.lock true
 flock artifacts/results/.encoder.lock true
 "$train_python" -u -m intent_shift.encoder
 "$train_python" -u -m intent_shift.external_baselines
-"$train_python" -u -m intent_shift.search
+"$train_python" -u -m intent_shift.research_extensions
 "$train_python" -u -m intent_shift.evaluate
 "$train_python" -u -m intent_shift.training_report --execute-notebook
 if [[ "${1:-}" == "--publish" ]]; then

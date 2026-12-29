@@ -44,20 +44,20 @@ def build_cache(tokenizer, split, config):
             orders = []
             text_index = {}
             for row in examples:
-                messages = row["messages"]
+                messages = model_input.relevant_messages(row["messages"], config["mode"])
                 indexes = []
                 for i, message in enumerate(messages):
                     text = model_input.message_text(message, i == len(messages) - 1)
                     indexes.append(text_index.setdefault(text, len(text_index)))
-                orders.append(indexes)
+                orders.append((messages, indexes))
             tokens = tokenizer(list(text_index), add_special_tokens=False, verbose=False)[
                 "input_ids"
             ]
             items = []
-            for row, order in zip(examples, orders, strict=True):
+            for row, (messages, order) in zip(examples, orders, strict=True):
                 ids, types, flags = model_input.pack_messages(
                     tokenizer,
-                    row["messages"],
+                    messages,
                     [tokens[i] for i in order],
                     config["limit"],
                     config["mode"],
@@ -83,8 +83,9 @@ def build_cache(tokenizer, split, config):
 
 
 class TokenData:
-    def __init__(self, path):
-        table = pq.read_table(path).combine_chunks()
+    def __init__(self, path, source=None):
+        filters = [("source", "=", source)] if source else None
+        table = pq.read_table(path, filters=filters).combine_chunks()
         ids = table["ids"].chunk(0)
         self.values = ids.values.to_numpy(zero_copy_only=False)
         self.offset = ids.offsets.to_numpy(zero_copy_only=False)

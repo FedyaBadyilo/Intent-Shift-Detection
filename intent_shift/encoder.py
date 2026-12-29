@@ -220,9 +220,13 @@ def run_encoder(name, config, device, micro=None, trial=None):
     np.random.seed(seed)
     torch.manual_seed(seed)
     tokenizer = load_tokenizer(config)
-    train = TokenData(build_cache(tokenizer, "train", config))
+    train_source = config.get("train_source")
+    if train_source and (train_source not in SOURCES or config["balance"] != "natural"):
+        raise ValueError("Single-source runs require one known source and natural sampling")
+    selection_sources = (train_source,) if train_source else SOURCES
+    train = TokenData(build_cache(tokenizer, "train", config), source=train_source)
     validation_path = build_cache(tokenizer, "validation", config)
-    val = TokenData(validation_path)
+    val = TokenData(validation_path, source=train_source)
     micro = config["micro"] if micro is None else micro
     if micro < 1 or config["batch"] % micro:
         raise ValueError("Microbatch must divide the effective batch size")
@@ -293,7 +297,9 @@ def run_encoder(name, config, device, micro=None, trial=None):
         )
         train_seconds = perf_counter() - started
         logits = score(model, val, tokenizer, device, micro)
-        threshold, _ = at_best_threshold(val.target, logits, val.source)
+        threshold, _ = at_best_threshold(
+            val.target, logits, val.source, selection_sources=selection_sources
+        )
         current = describe(val.target, logits, val.source, threshold, probabilities(logits))
         epoch_result = dict(
             epoch=epoch,
@@ -308,13 +314,14 @@ def run_encoder(name, config, device, micro=None, trial=None):
         history.append(epoch_result)
         if best is None or current["s"] > best["validation"]["s"]:
             checkpoint = save_best(model, tokenizer, directory, epoch)
+            truncation = json.loads(validation_path.with_suffix(".json").read_text())
             best = dict(
                 best_epoch=epoch,
                 checkpoint=checkpoint,
                 threshold=threshold,
                 validation=current,
                 fixed_threshold=describe(val.target, logits, val.source, 0.0),
-                truncation=json.loads(validation_path.with_suffix(".json").read_text()),
+                truncation={source: truncation[source] for source in selection_sources},
             )
         state = dict(
             epoch=epoch,

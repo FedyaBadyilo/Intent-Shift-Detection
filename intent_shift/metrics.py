@@ -8,7 +8,7 @@ from sklearn.metrics import average_precision_score, log_loss
 SOURCES = ("wildchat", "multiwoz")
 
 
-def at_best_threshold(y, scores, sources) -> tuple[float, float]:
+def at_best_threshold(y, scores, sources, *, selection_sources=SOURCES) -> tuple[float, float]:
     """Maximize source-mean positive F1 with an inclusive, shared threshold."""
     y, scores, sources = map(np.asarray, (y, scores, sources))
     if not len(y) or not np.isfinite(scores).all() or not np.isin(y, [0, 1]).all():
@@ -17,7 +17,7 @@ def at_best_threshold(y, scores, sources) -> tuple[float, float]:
     scores, y, sources = scores[order], y[order], sources[order]
     boundaries = np.flatnonzero(np.r_[scores[1:] != scores[:-1], True])
     by_source = []
-    for source in SOURCES:
+    for source in selection_sources:
         mask = sources == source
         positives = y[mask].sum()
         if not positives:
@@ -55,6 +55,8 @@ def describe(y, scores, sources, threshold, probabilities=None):
     result = {}
     for source in ("all", *SOURCES):
         mask = np.ones(len(y), dtype=bool) if source == "all" else sources == source
+        if not mask.any():
+            continue
         yt = y[mask]
         prediction = scores[mask] >= threshold
         tp = int(np.sum((yt == 1) & prediction))
@@ -88,8 +90,9 @@ def describe(y, scores, sources, threshold, probabilities=None):
                 ece=sum(b["count"] * abs(b["mean_p"] - b["observed"]) for b in bins) / len(p),
                 reliability=bins,
             )
-    if set(SOURCES).issubset(result):
-        result["s"] = sum(result[source]["f1"] for source in SOURCES) / len(SOURCES)
+    available = [result[source]["f1"] for source in SOURCES if source in result]
+    if available:
+        result["s"] = sum(available) / len(available)
     return result
 
 
